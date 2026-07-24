@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RiskLevel {
+  Low
+  Medium
+  High
+  Experimental
+}
+
+enum RuleKind {
+  MAX_ALLOCATION
+  MIN_ALLOCATION
+  REBALANCE
+  TAKE_PROFIT
+  STOP_LOSS
+  STABLE_RESERVE
+  MAX_VOLATILITY
+}
+
+model User {
+  id              String        @id @default(cuid())
+  walletAddress   String        @unique
+  displayName     String
+  bio             String?
+  avatarUrl       String?
+  followers       Int           @default(0)
+  products        Product[]
+  favorites       Favorite[]
+  comments        Comment[]
+  transactions    Transaction[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model Product {
+  id              String        @id @default(cuid())
+  name            String
+  ticker          String
+  description     String
+  category        String
+  risk            RiskLevel
+  logoUrl         String?
+  metadataCid     String?
+  tvl             Decimal       @default(0)
+  performance     Decimal       @default(0)
+  status          String        @default("draft")
+  contractAddress String?
+  creatorId       String
+  creator         User          @relation(fields: [creatorId], references: [id])
+  originalId      String?
+  original        Product?      @relation("ForkLineage", fields: [originalId], references: [id])
+  forks           Product[]     @relation("ForkLineage")
+  allocations     Allocation[]
+  rules           Rule[]
+  versions        Version[]
+  favorites       Favorite[]
+  comments        Comment[]
+  transactions    Transaction[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([category, risk])
+  @@index([creatorId])
+}
+
+model Allocation {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  assetSymbol String
+  percent     Decimal
+  createdAt   DateTime @default(now())
+}
+
+model Rule {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind        RuleKind
+  label       String
+  condition   String
+  action      String
+  source      String   @default("Internal")
+  createdAt   DateTime @default(now())
+}
+
+model Version {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  semver      String
+  metadataCid String?
+  changelog   String
+  createdAt   DateTime @default(now())
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([productId, userId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model Transaction {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  type        String
+  amountUsd   Decimal
+  txHash      String?
+  createdAt   DateTime @default(now())
+}
