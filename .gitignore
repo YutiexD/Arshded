@@ -150,3 +150,6 @@ typechain-types
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Temporary files
+temp.md

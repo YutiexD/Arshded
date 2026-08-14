@@ -3,7 +3,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
-import { fAssets, mockProducts, productSchema, type AssetProduct, type FlarePriceFeed, type FAssetSymbol } from "@flare-forge/shared";
+import { fAssets, generateSuggestion, mockProducts, productSchema, type AssetProduct, type FlarePriceFeed, type FAssetSymbol } from "@flare-forge/shared";
 
 const app = express();
 const port = Number(process.env.API_PORT ?? 4000);
@@ -14,8 +14,31 @@ const mockPriceFeed: FlarePriceFeed = {
   }
 };
 
+// The dev server may be reached over either hostname, so allow both forms of
+// the configured origin rather than a single exact string.
+const configuredOrigin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+const allowedOrigins = Array.from(
+  new Set([configuredOrigin, configuredOrigin.replace("localhost", "127.0.0.1"), configuredOrigin.replace("127.0.0.1", "localhost")])
+);
+
+const isProduction = process.env.NODE_ENV === "production";
+// Dev servers get bumped to another port whenever 3000 is taken, so outside
+// production any loopback origin is accepted rather than failing the request.
+const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+
 app.use(helmet());
-app.use(cors({ origin: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000" }));
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Same-origin and non-browser callers send no Origin header.
+      if (!origin || allowedOrigins.includes(origin) || (!isProduction && LOOPBACK_ORIGIN.test(origin))) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} is not allowed`));
+    }
+  })
+);
 app.use(express.json());
 app.use(morgan("dev"));
 
@@ -108,22 +131,33 @@ app.get("/valuation/:id", async (req, res) => {
 });
 
 app.post("/ai/suggest", (req, res) => {
-  const prompt = String(req.body.prompt ?? "");
-  const conservative = prompt.toLowerCase().includes("low") || prompt.toLowerCase().includes("stable");
-  res.json({
-    data: {
-      name: conservative ? "Stable AI Treasury" : "AI Yield Navigator",
-      ticker: conservative ? "SAIT" : "AIYN",
-      risk: conservative ? "Low" : "Medium",
-      allocations: conservative
-        ? [{ asset: "USDC", percent: 45 }, { asset: "FBTC", percent: 25 }, { asset: "FETH", percent: 20 }, { asset: "FXRP", percent: 10 }]
-        : [{ asset: "FETH", percent: 35 }, { asset: "FBTC", percent: 30 }, { asset: "FXRP", percent: 20 }, { asset: "USDC", percent: 15 }],
-      rules: ["Monthly rebalance", "Rebalance when drift exceeds 10%", "Maintain stablecoin reserve"],
-      description: "AI-generated starter product. Review allocation, risk, and automation before publishing."
-    }
-  });
+  const prompt = String(req.body?.prompt ?? "").trim();
+
+  if (prompt.length < 8) {
+    res.status(422).json({ error: "Prompt must be at least 8 characters" });
+    return;
+  }
+
+  res.json({ data: generateSuggestion(prompt) });
 });
 
-app.listen(port, () => {
+app.use((_req, res) => {
+  res.status(404).json({ error: "Route not found" });
+});
+
+app.use((error: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error("[api]", error.message);
+  res.status(500).json({ error: "Internal server error" });
+});
+
+const server = app.listen(port, () => {
   console.log(`Flare Forge API listening on http://localhost:${port}`);
+});
+
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(`Port ${port} is already in use. Set API_PORT to a free port or stop the existing process.`);
+    process.exit(1);
+  }
+  throw error;
 });
